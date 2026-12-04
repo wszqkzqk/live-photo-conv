@@ -89,7 +89,7 @@ internal class LivePhotoConv.PipelineWatch : Object {
  */
 internal class LivePhotoConv.LivePhotoGst : LivePhotoConv.LivePhoto {
     // Shared by frame splitting and long exposure; sync=false is for full-speed processing and the max-bytes/max-buffers limits bound in-flight memory
-    const string GST_PIPELINE = "appsrc name=src max-bytes=8388608 block=true ! decodebin name=dec ! videoflip method=automatic ! queue ! videoconvert n-threads=%d ! video/x-raw,format=RGB,depth=8 ! appsink name=sink sync=false max-buffers=2";
+    const string GST_PIPELINE = "appsrc name=src max-bytes=8388608 block=true ! decodebin name=dec ! videoflip method=automatic ! queue ! videoconvert n-threads=%d ! " + GST_RAW_VIDEO_CAPS + " ! appsink name=sink sync=false max-buffers=2";
 
     /**
      * Creates a new instance.
@@ -152,16 +152,12 @@ internal class LivePhotoConv.LivePhotoGst : LivePhotoConv.LivePhoto {
         var format = (extension == "jpg") ? "jpeg" : extension;
         while ((sample = appsink.pull_sample ()) != null) {
             string filename = filename_no_index_ext + "_%u.".printf (index) + extension;
+            var item = new Sample2Img (sample, filename, format);
+            slots.pop ();
             try {
-                var item = new Sample2Img (sample, filename, format);
-                slots.pop ();
-                try {
-                    pool.add ((owned) item);
-                } catch (Error e) {
-                    slots.push (1);
-                    throw e;
-                }
+                pool.add ((owned) item);
             } catch (Error e) {
+                slots.push (1);
                 AtomicInt.inc (ref export_errors);
                 Reporter.error_puts ("Error", e.message);
             }
@@ -198,8 +194,10 @@ internal class LivePhotoConv.LivePhotoGst : LivePhotoConv.LivePhoto {
 
         pipeline.set_state (Gst.State.PLAYING);
 
-        uint64[]? accumulator = null;
-        int width = 0, height = 0;
+        // uint32 cannot overflow when summing 8-bit channels for over 16M frames
+        uint32[]? accumulator = null;
+        int width = 0, height = 0, channels = 0;
+        bool has_alpha = false;
         uint64 frames = 0;
 
         Error? decode_error = null;
@@ -210,18 +208,26 @@ internal class LivePhotoConv.LivePhotoGst : LivePhotoConv.LivePhoto {
                     break;
                 }
 
-                var frame = new PackedRgbFrame (sample);
+                var frame = new MappedRgbFrame (sample);
                 if (accumulator == null) {
                     width = frame.width;
                     height = frame.height;
-                    accumulator = new uint64[frame.data.length];
-                } else if (frame.width != width || frame.height != height) {
+                    channels = frame.channels;
+                    has_alpha = frame.has_alpha;
+                    accumulator = new uint32[width * height * channels];
+                } else if (frame.width != width || frame.height != height || frame.channels != channels) {
                     throw new ExportError.GST_ERROR ("Video dimensions changed during decoding");
                 }
 
-                unowned uint8[] data = frame.data;
-                for (int i = 0; i < data.length; i++) {
-                    accumulator[i] += data[i];
+                unowned uint32[] sums = accumulator;
+                int row_bytes = frame.row_bytes;
+                for (int y = 0; y < height; y++) {
+                    unowned uint8[] src_row = frame.row (y);
+                    int dst_offset = y * row_bytes;
+                    unowned uint32[] dst_row = sums[dst_offset : dst_offset + row_bytes];
+                    for (int x = 0; x < row_bytes; x++) {
+                        dst_row[x] += src_row[x];
+                    }
                 }
                 frames += 1;
             }
@@ -244,19 +250,20 @@ internal class LivePhotoConv.LivePhotoGst : LivePhotoConv.LivePhoto {
             throw new ExportError.GST_ERROR ("No frames decoded");
         }
 
-        uint8[] pixel_data = new uint8[width * height * 3];
-        for (uint64 i = 0; i < accumulator.length; i += 1) {
-            pixel_data[i] = (uint8) ((accumulator[i] + frames / 2) / frames);
+        uint8[] pixel_data = new uint8[accumulator.length];
+        uint64 half = frames / 2;
+        for (int i = 0; i < accumulator.length; i++) {
+            pixel_data[i] = (uint8) ((accumulator[i] + half) / frames);
         }
 
         var pixbuf = new Gdk.Pixbuf.from_data (
             (owned) pixel_data,
             Gdk.Colorspace.RGB,
-            false,
+            has_alpha,
             8,
             width,
             height,
-            width * 3
+            width * channels
         );
         pixbuf = pixbuf_with_opaque_alpha (pixbuf);
 

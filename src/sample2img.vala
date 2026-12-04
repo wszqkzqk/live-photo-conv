@@ -19,14 +19,19 @@
 
 namespace LivePhotoConv {
 
+    // gdk-pixbuf's Android saver hands pixels to AndroidBitmap_compress()
+    // as RGBA_8888; other platforms' savers accept RGB directly.
+#if ANDROID
+    internal const string GST_RAW_VIDEO_CAPS = "video/x-raw,format=RGBA,depth=8";
+#else
+    internal const string GST_RAW_VIDEO_CAPS = "video/x-raw,format=RGB,depth=8";
+#endif
+
     /**
      * Returns the pixbuf with an opaque alpha channel, adding one if missing.
      *
-     * gdk-pixbuf's Android saver hands the pixel buffer to
-     * AndroidBitmap_compress() as RGBA_8888, so saving a pixbuf without
-     * an alpha channel always fails with ANDROID_BITMAP_RESULT_BAD_PARAMETER.
-     * Pixbufs decoded by gdk-pixbuf's Android loader are already RGBA, and
-     * other platforms' savers accept RGB: a no-op in both cases.
+     * gdk-pixbuf's Android saver rejects pixbufs without alpha; on other
+     * platforms the pixbuf is returned unchanged.
      *
      * @param pixbuf The pixbuf to convert.
      * @return The pixbuf with an alpha channel, or the input itself if it already has one.
@@ -48,9 +53,10 @@ internal class LivePhotoConv.Sample2Img : Object {
     // GExiv2 handles are not thread-safe
     private static Mutex export_mutex;
 
+    private Gst.Sample sample;
+
     public string output_format {get; set;}
     public string filename {get; set;}
-    public Gdk.Pixbuf pixbuf {get; private set;}
 
     /**
      * Constructor for the Sample2Img class.
@@ -58,15 +64,11 @@ internal class LivePhotoConv.Sample2Img : Object {
      * @param sample The Gst.Sample object to be processed.
      * @param filename The name of the output file.
      * @param output_format The format of the output file.
-     * @throws Error if the sample's caps or buffer cannot be read.
     */
-    public Sample2Img (Gst.Sample sample, string filename, string output_format) throws Error {
+    public Sample2Img (Gst.Sample sample, string filename, string output_format) {
+        this.sample = sample;
         this.filename = filename;
         this.output_format = output_format;
-
-        var frame = new PackedRgbFrame (sample);
-        pixbuf = frame.to_pixbuf ();
-        pixbuf = pixbuf_with_opaque_alpha (pixbuf);
     }
 
     /**
@@ -76,6 +78,8 @@ internal class LivePhotoConv.Sample2Img : Object {
      * @throws Error if an error occurs during the export process.
     */
     public void export (GExiv2.Metadata? metadata = null) throws Error {
+        var frame = new MappedRgbFrame (this.sample);
+        var pixbuf = pixbuf_with_opaque_alpha (frame.to_pixbuf ());
         pixbuf.save (filename, output_format);
 
         Reporter.info_puts ("Exported image", filename);
@@ -93,6 +97,8 @@ internal class LivePhotoConv.Sample2Img : Object {
     }
 
     public void save_to_stream (OutputStream stream) throws Error {
+        var frame = new MappedRgbFrame (this.sample);
+        var pixbuf = pixbuf_with_opaque_alpha (frame.to_pixbuf ());
         pixbuf.save_to_stream (stream, output_format);
     }
 }
