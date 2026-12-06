@@ -1,5 +1,5 @@
 project('live-photo-conv', ['c', 'vala'],
-          version: '0.51.0',
+          version: '0.52.0',
           license: 'LGPL-2.1-or-later',
     meson_version: '>= 1.4',
 )
