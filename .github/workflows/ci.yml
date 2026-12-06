@@ -28,7 +28,7 @@ jobs:
         echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
         chmod 0440 /etc/sudoers.d/builder
 
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
 
@@ -57,7 +57,7 @@ jobs:
     name: Build Flatpak
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
 
@@ -97,7 +97,7 @@ jobs:
     name: Build Windows (MSYS2 UCRT64) Package
     runs-on: windows-latest
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
 
@@ -125,7 +125,7 @@ jobs:
     name: Build macOS Homebrew Package
     runs-on: macos-latest
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
 
@@ -154,7 +154,7 @@ jobs:
       LPC_KEY_ALIAS: ${{ secrets.LPC_KEY_ALIAS }}
       LPC_KEY_PASSWORD: ${{ secrets.LPC_KEY_PASSWORD }}
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
 
@@ -274,7 +274,7 @@ jobs:
       run: rm -f dist/*-debug-*.pkg.tar.zst
 
     - name: Publish Release
-      uses: softprops/action-gh-release@v2
+      uses: softprops/action-gh-release@v3
       with:
         name: ${{ github.ref_name }}
         files: dist/*
@@ -300,7 +300,7 @@ jobs:
         useradd -m builder
         echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
 
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
 
